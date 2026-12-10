@@ -6,7 +6,7 @@
   const HANDOFF_KEY = "aivip:auto-card-handoff:v1";
   const REQUEST_TIMEOUT = 20_000;
   const REDIRECT_DELAY = 650;
-  const SYSTEM_ONE_PRODUCTS = new Map([
+  const SYSTEM_ONE_PRODUCT_NAMES = new Map([
     [3, "ChatGPT"],
     [10, "ChatGPT"],
     [13, "Claude 人工代充"],
@@ -164,10 +164,7 @@
     );
     const data = unwrapSystemOne(payload);
     const productId = Number(data.productId ?? data.product_id);
-    const knownProduct = SYSTEM_ONE_PRODUCTS.get(productId);
-    if (Number.isInteger(productId) && productId > 0 && !knownProduct) {
-      return { system: 2 };
-    }
+    const hasProductId = Number.isSafeInteger(productId) && productId > 0;
 
     const reason = String(data.message || data.errorCode || "").trim().toUpperCase();
     const status = String(data.cardStatus ?? data.card_status ?? data.status ?? "").trim().toLowerCase();
@@ -176,17 +173,17 @@
       Boolean(data.pendingTaskId) ||
       reason === "CARD_PROCESSING" ||
       ["2", "pending", "processing", "working"].includes(status) ||
-      (Boolean(knownProduct) && Number(data.errorCode) === 3001)
+      (hasProductId && Number(data.errorCode) === 3001)
     );
-    if (!knownProduct && !used && !pending) {
+    if (!hasProductId && !used && !pending) {
       return null;
     }
 
     const responseName = typeof data.productName === "string" ? data.productName.trim() : "";
     return {
       system: 1,
-      productId: knownProduct ? productId : null,
-      productName: knownProduct ? responseName || knownProduct : "",
+      productId: hasProductId ? productId : null,
+      productName: hasProductId ? responseName || SYSTEM_ONE_PRODUCT_NAMES.get(productId) || "" : "",
       available: !used && data.success !== false,
       used,
       pending,
@@ -342,7 +339,7 @@
       }
 
       const { system, productId, productName, available, used, pending } = match;
-      const productLabel = productName ? `${productName}（商品 ${productId}）。` : "";
+      const productLabel = productName ? `${productName}（商品 ${productId}）。` : productId ? `商品 ${productId}。` : "";
       if (action === "verify" && !used && productId === 13) {
         showNotice(
           action,

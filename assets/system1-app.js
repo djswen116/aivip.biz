@@ -4,7 +4,6 @@
   const API_BASE = "https://kkk.ow800.com";
   const CLAUDE_MANUAL_PRODUCT_ID = 13;
   const CLAUDE_PRO_PRODUCT_ID = 16;
-  const SUPPORTED_PRODUCT_IDS = new Set([3, 10, CLAUDE_PRO_PRODUCT_ID]);
   const ORGANIZATION_ID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   const CLAUDE_PRO_POLL_INTERVAL = 4_000;
   const CLAUDE_PRO_POLL_LIMIT = 10 * 60_000;
@@ -222,8 +221,9 @@
     return String(value || "").trim();
   }
 
-  function isSupportedProductId(value) {
-    return SUPPORTED_PRODUCT_IDS.has(Number(value));
+  function isValidProductId(value) {
+    const productId = Number(value);
+    return Number.isSafeInteger(productId) && productId > 0;
   }
 
   function collectRecordCandidates(root, nestedKeys) {
@@ -2181,7 +2181,7 @@
       }
 
       if (pendingTaskId) {
-        if (!isSupportedProductId(productId)) {
+        if (!isValidProductId(productId)) {
           showNotice(
             "warning",
             "无法确认任务所属商品",
@@ -2218,13 +2218,11 @@
         showNotice("error", copy.title, copy.detail, backendMessage(result));
         return;
       }
-      if (!isSupportedProductId(productId)) {
+      if (!isValidProductId(productId)) {
         showNotice(
           "error",
-          "该商品无法在系统 1 兑换",
-          Number.isFinite(productId)
-            ? `当前卡密属于商品 ${productId}，请联系发卡方核对。`
-            : "请联系发卡方核对卡密对应的商品。",
+          "无法确认卡密对应的商品",
+          "服务未返回有效的商品 ID，请联系发卡方核对。",
           backendMessage(result),
         );
         return;
@@ -2244,7 +2242,7 @@
       elements.taskStage.hidden = true;
       elements.verifiedProductCopy.textContent = claudePro
         ? `${state.verified.productName}（商品 16）。请核对 Claude Organization ID 后提交。`
-        : "请获取并粘贴完整的 ChatGPT Session JSON。";
+        : `${state.verified.productName}（商品 ${productId}）。请获取并粘贴完整的 ChatGPT Session JSON。`;
       updateStepper(2, 1);
       showNotice(
         "success",
@@ -2341,7 +2339,7 @@
         showNotice(
           "warning",
           "请先验证卡密",
-          "验证 GPT 商品 3 或商品 10 卡密后才能提交充值。",
+          "验证卡密通过后才能提交充值。",
         );
       }
       return;
@@ -2538,20 +2536,6 @@
       });
       const productId = Number(result.data.productId);
       const queryResult = normalizeCardQueryResult(result);
-
-      if (
-        Number.isInteger(productId) &&
-        productId > 0 &&
-        !isSupportedProductId(productId) &&
-        productId !== CLAUDE_MANUAL_PRODUCT_ID
-      ) {
-        setRecoveryResult(
-          "error",
-          "该卡密不属于充值系统1",
-          `当前卡密属于商品 ${productId}。请使用总入口的卡密查询。`,
-        );
-        return;
-      }
 
       if (queryResult.kind === "used") {
         if (queryResult.boundEmail || queryResult.usedAt) {
