@@ -4,7 +4,7 @@ const MAX_ATTEMPTS = 80;
 const RETRY_DELAY = 100;
 const reactReadyTimes = new WeakMap();
 
-function normalizeCard(value) {
+function normalizeSystemTwoCard(value) {
   return String(value || "")
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "");
@@ -23,7 +23,11 @@ function readHandoff(targetSystem) {
     return null;
   }
 
-  const card = normalizeCard(handoff && handoff.card);
+  const storedCard = handoff?.card;
+  let card = typeof storedCard === "string" ? storedCard : "";
+  if (targetSystem === 2) {
+    card = normalizeSystemTwoCard(storedCard);
+  }
   const system = Number(handoff && handoff.system);
   const action = handoff && handoff.action === "query" ? "query" : "verify";
   const createdAt = Number(handoff && handoff.createdAt);

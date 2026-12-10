@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="./assets/system-switch.css?v=20260801-manual-refresh-v1">
     <link rel="stylesheet" href="./assets/system1-match.css?v=20260801-session-reacquire-v1">
     <link rel="stylesheet" href="./assets/navigation-sticky.css?v=20260806-local-v1">
-    <script src="./assets/system1-app.js?v=20260806-verified-button-v1" defer></script>
+    <script src="./assets/system1-app.js?v=20261210-exact-card" defer></script>
   </head>
   <body>
     <main class="site-shell system1-shell" id="main-content">
@@ -85,7 +85,7 @@
                       type="text"
                       inputmode="text"
                       autocomplete="off"
-                      autocapitalize="characters"
+                      autocapitalize="off"
                       spellcheck="false"
                       placeholder="例如：G5PH••••••••••••••••"
                       aria-describedby="card-help card-error"
@@ -97,7 +97,7 @@
                     <span class="button-spinner" aria-hidden="true"></span>
                   </button>
                 </div>
-                <p class="field-help" id="card-help">输入时会自动移除空格和符号，不区分大小写。</p>
+                <p class="field-help" id="card-help">请原样粘贴完整卡密，保留大小写与横杠。</p>
                 <p class="field-error" id="card-error" aria-live="polite"></p>
               </form>
             </section>
@@ -184,6 +184,31 @@
                   <button class="secondary-button" type="button" id="back-to-card">更换卡密</button>
                 </div>
               </form>
+
+              <form class="recharge-form" id="claude-pro-form" novalidate hidden>
+                <div class="credential-panel">
+                  <div class="credential-panel-heading">
+                    <label for="claude-organization-id">Claude Organization ID</label>
+                  </div>
+                  <input id="claude-organization-id" type="text" autocomplete="off" spellcheck="false"
+                    placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" aria-describedby="claude-organization-help claude-organization-error" required>
+                  <p class="field-help" id="claude-organization-help">在 Claude 设置的账号信息中查看组织 ID。</p>
+                  <p class="field-error" id="claude-organization-error" aria-live="polite"></p>
+                  <div class="credential-panel-heading">
+                    <label for="claude-pro-email">账号邮箱（选填）</label>
+                  </div>
+                  <input id="claude-pro-email" type="email" autocomplete="off" maxlength="254"
+                    placeholder="name@example.com" aria-describedby="claude-pro-email-error">
+                  <p class="field-error" id="claude-pro-email-error" aria-live="polite"></p>
+                </div>
+                <div class="form-actions submit-row">
+                  <button class="primary-button recharge-button" type="submit" id="submit-claude-pro">
+                    <span>确认并提交充值</span>
+                    <span class="button-spinner" aria-hidden="true"></span>
+                  </button>
+                  <button class="secondary-button" type="button" id="claude-pro-back">更换卡密</button>
+                </div>
+              </form>
             </section>
 
             <section
@@ -251,7 +276,7 @@
                 <span>2</span>
                 <div>
                   <strong>填写目标账户信息</strong>
-                  <p>获取Session后粘贴，核实邮箱并提交</p>
+                  <p>按卡密对应商品填写账号信息，核对后提交</p>
                 </div>
               </li>
               <li>
@@ -335,7 +360,7 @@
               name="recovery-value"
               type="text"
               autocomplete="off"
-              autocapitalize="characters"
+              autocapitalize="off"
               spellcheck="false"
               placeholder="例如：G5PH••••••••••••••••"
               aria-describedby="recovery-help recovery-error"
@@ -524,6 +549,6 @@
     <noscript>
       <div class="noscript">此充值页面需要启用 JavaScript 才能验证卡密和查询卡密状态。</div>
     </noscript>
-    <script type="module" src="./assets/system1-auto-card-handoff.js?v=20260806-local-v2"></script>
+    <script type="module" src="./assets/system1-auto-card-handoff.js?v=20261210-exact-card"></script>
   </body>
 </html>

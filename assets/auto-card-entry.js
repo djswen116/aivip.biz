@@ -6,7 +6,12 @@
   const HANDOFF_KEY = "aivip:auto-card-handoff:v1";
   const REQUEST_TIMEOUT = 20_000;
   const REDIRECT_DELAY = 650;
-  const SYSTEM_ONE_PRODUCTS = new Set([3, 10]);
+  const SYSTEM_ONE_PRODUCTS = new Map([
+    [3, "ChatGPT"],
+    [10, "ChatGPT"],
+    [13, "Claude 人工代充"],
+    [16, "Claude Pro"],
+  ]);
   const SYSTEM_TWO_PREFIXES = [
     "G20X",
     "G05X",
@@ -64,7 +69,7 @@
 
   let activeController = null;
 
-  function normalizeCard(value) {
+  function normalizeSystemTwoCard(value) {
     return String(value || "")
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, "");
@@ -159,14 +164,40 @@
     );
     const data = unwrapSystemOne(payload);
     const productId = Number(data.productId ?? data.product_id);
-
-    if (Number.isInteger(productId) && productId > 0) {
-      return SYSTEM_ONE_PRODUCTS.has(productId) ? 1 : 2;
+    const knownProduct = SYSTEM_ONE_PRODUCTS.get(productId);
+    if (Number.isInteger(productId) && productId > 0 && !knownProduct) {
+      return { system: 2 };
     }
-    return null;
+
+    const reason = String(data.message || data.errorCode || "").trim().toUpperCase();
+    const status = String(data.cardStatus ?? data.card_status ?? data.status ?? "").trim().toLowerCase();
+    const used = reason === "CARD_ALREADY_USED" || ["1", "used"].includes(status);
+    const pending = !used && (
+      Boolean(data.pendingTaskId) ||
+      reason === "CARD_PROCESSING" ||
+      ["2", "pending", "processing", "working"].includes(status) ||
+      (Boolean(knownProduct) && Number(data.errorCode) === 3001)
+    );
+    if (!knownProduct && !used && !pending) {
+      return null;
+    }
+
+    const responseName = typeof data.productName === "string" ? data.productName.trim() : "";
+    return {
+      system: 1,
+      productId: knownProduct ? productId : null,
+      productName: knownProduct ? responseName || knownProduct : "",
+      available: !used && data.success !== false,
+      used,
+      pending,
+    };
   }
 
   async function checkSystemTwo(card, signal) {
+    if (card.length < 4) {
+      return null;
+    }
+
     const payload = await request(
       SYSTEM_TWO_API,
       {
@@ -183,7 +214,7 @@
       throw new Error("invalid-response");
     }
     const result = payload[0];
-    const responseCard = normalizeCard(result.code);
+    const responseCard = normalizeSystemTwoCard(result.code);
     const status = String(result.status || "").trim().toLowerCase();
     const type = String(result.type || "").trim();
 
@@ -193,7 +224,7 @@
     if (status === "not_found") {
       return null;
     }
-    return status && type ? 2 : null;
+    return status && type ? { system: 2 } : null;
   }
 
   function localTestSystem(card) {
@@ -214,22 +245,25 @@
   }
 
   async function identifySystem(card, signal) {
-    const testSystem = localTestSystem(card);
+    const systemTwoCard = normalizeSystemTwoCard(card);
+    const testSystem = localTestSystem(systemTwoCard);
     if (testSystem !== null) {
-      return testSystem || null;
+      return testSystem ? { system: testSystem, card: testSystem === 1 ? card : systemTwoCard } : null;
     }
 
-    const prefersSystemTwo = SYSTEM_TWO_PREFIXES.some((prefix) => card.startsWith(prefix));
+    const prefersSystemTwo = SYSTEM_TWO_PREFIXES.some((prefix) => systemTwoCard.startsWith(prefix));
+    const systemOneCheck = [checkSystemOne, card];
+    const systemTwoCheck = [checkSystemTwo, systemTwoCard];
     const checks = prefersSystemTwo
-      ? [checkSystemTwo, checkSystemOne]
-      : [checkSystemOne, checkSystemTwo];
+      ? [systemTwoCheck, systemOneCheck]
+      : [systemOneCheck, systemTwoCheck];
     let connectionFailures = 0;
 
-    for (const check of checks) {
+    for (const [check, value] of checks) {
       try {
-        const system = await check(card, signal);
-        if (system) {
-          return system;
+        const match = await check(value, signal);
+        if (match) {
+          return { ...match, card: match.system === 1 ? card : systemTwoCard };
         }
       } catch (error) {
         if (error && error.name === "AbortError") {
@@ -271,7 +305,7 @@
   async function handleSubmit(event, action) {
     event.preventDefault();
     const flow = flows[action];
-    const card = normalizeCard(flow.input.value);
+    const card = flow.input.value.trim();
     let redirecting = false;
     flow.input.value = card;
 
@@ -296,8 +330,8 @@
     );
 
     try {
-      const system = await identifySystem(card, controller.signal);
-      if (!system) {
+      const match = await identifySystem(card, controller.signal);
+      if (!match) {
         showNotice(
           action,
           "error",
@@ -307,19 +341,43 @@
         return;
       }
 
+      const { system, productId, productName, available, used, pending } = match;
+      const productLabel = productName ? `${productName}（商品 ${productId}）。` : "";
+      if (action === "verify" && !used && productId === 13) {
+        showNotice(
+          action,
+          "warning",
+          "已识别 Claude 人工代充卡密",
+          `${productLabel}可在卡密查询中查看状态，兑换请联系发卡方。`,
+        );
+        return;
+      }
+      if (action === "verify" && available === false && !used && !pending) {
+        showNotice(action, "warning", "卡密当前不可兑换", `${productLabel}请使用卡密查询查看状态。`);
+        return;
+      }
+
+      const querying = action === "query" || used || (pending && !productId);
       try {
-        saveHandoff(card, system, action);
+        saveHandoff(match.card, system, querying ? "query" : "verify");
       } catch {
         showNotice(action, "error", "暂时无法继续", "请检查浏览器设置后刷新页面重试。");
         return;
       }
 
-      showNotice(
-        action,
-        "success",
-        action === "query" ? "识别成功" : "验证成功",
-        action === "query" ? "正在打开对应的卡密查询…" : "正在进入充值页面…",
-      );
+      const queryDestination = system === 2 ? "对应的" : "系统 1 的";
+      const rechargeDestination = system === 2 ? "充值页面" : "充值系统 1";
+      const nextPage = querying ? `正在打开${queryDestination}卡密查询…` : `正在进入${rechargeDestination}…`;
+      let title = querying ? "识别成功" : "验证成功";
+      if (used) {
+        title = "卡密已使用";
+      } else if (pending) {
+        title = "卡密已有处理中任务";
+      }
+      showNotice(action, used || pending ? "warning" : "success", title, `${productLabel}${nextPage}`);
+      if (system === 1) {
+        flow.submit.querySelector("span:first-child").textContent = "正在跳转";
+      }
       redirecting = true;
       window.setTimeout(() => {
         window.location.assign(destinationFor(system).href);
@@ -342,11 +400,6 @@
   }
 
   function handleInput(action) {
-    const flow = flows[action];
-    const normalized = normalizeCard(flow.input.value);
-    if (flow.input.value !== normalized) {
-      flow.input.value = normalized;
-    }
     setError(action, "");
     hideNotice(action);
   }

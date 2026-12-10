@@ -2,7 +2,12 @@
   "use strict";
 
   const API_BASE = "https://kkk.ow800.com";
-  const SUPPORTED_PRODUCT_IDS = new Set([3, 10]);
+  const CLAUDE_MANUAL_PRODUCT_ID = 13;
+  const CLAUDE_PRO_PRODUCT_ID = 16;
+  const SUPPORTED_PRODUCT_IDS = new Set([3, 10, CLAUDE_PRO_PRODUCT_ID]);
+  const ORGANIZATION_ID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const CLAUDE_PRO_POLL_INTERVAL = 4_000;
+  const CLAUDE_PRO_POLL_LIMIT = 10 * 60_000;
   const REQUEST_TIMEOUT = 45_000;
   const SUBMIT_TIMEOUT = 180_000;
   const REFRESH_TIMEOUT = 30_000;
@@ -34,6 +39,10 @@
     4011: {
       title: "充值未完成",
       detail: "通道返回充值失败。请保留当前页面信息，并先用原卡密查询状态。",
+    },
+    4012: {
+      title: "Claude 余额不足",
+      detail: "请联系发卡方核对处理状态和卡密余量。",
     },
     404: {
       title: "任务不存在或已过期",
@@ -68,6 +77,13 @@
     accountStage: $('[data-stage="account"]'),
     taskStage: $('[data-stage="task"]'),
     accountForm: $("#account-form"),
+    claudeProForm: $("#claude-pro-form"),
+    claudeOrganizationId: $("#claude-organization-id"),
+    claudeOrganizationError: $("#claude-organization-error"),
+    claudeProEmail: $("#claude-pro-email"),
+    claudeProEmailError: $("#claude-pro-email-error"),
+    claudeProSubmit: $("#submit-claude-pro"),
+    claudeProBack: $("#claude-pro-back"),
     credentialInput: $("#gpt-credential"),
     credentialError: $("#gpt-error"),
     confirmedAccountSummary: $("#confirmed-account-summary"),
@@ -208,12 +224,6 @@
 
   function isSupportedProductId(value) {
     return SUPPORTED_PRODUCT_IDS.has(Number(value));
-  }
-
-  function normalizeQueryCard(value) {
-    return String(value || "")
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "");
   }
 
   function collectRecordCandidates(root, nestedKeys) {
@@ -817,8 +827,7 @@
       locked ||
       Boolean(state.verified) ||
       normalizeCard(elements.cardInput.value).length < 4;
-    elements.backToCard.disabled = locked;
-    $$("input, textarea, button", elements.accountForm).forEach((control) => {
+    $$("input, textarea, button", elements.accountStage).forEach((control) => {
       control.disabled = locked;
     });
   }
@@ -888,6 +897,9 @@
     setVerifyButtonComplete(false);
     state.taskId = "";
     clearCredentialFields();
+    elements.claudeProForm.reset();
+    setInputError(elements.claudeOrganizationId, elements.claudeOrganizationError, "");
+    setInputError(elements.claudeProEmail, elements.claudeProEmailError, "");
     clearCardSecret();
     clearRecoveryCandidate();
     elements.accountStage.hidden = true;
@@ -1074,11 +1086,10 @@
     if (card) {
       body.cardInfo = card;
     }
-    const result = await requestJson("/api/recharge/query-task-status", {
+    return requestJson("/api/recharge/query-task-status", {
       body,
       timeoutMs: REQUEST_TIMEOUT,
     });
-    return { result, outcome: classifyGptStatus(result) };
   }
 
   async function confirmSubmittedTaskByCard(card, runId) {
@@ -1104,14 +1115,14 @@
     let consecutiveErrors = 0;
     let pollCount = 0;
     let lastResult = null;
-    state.phase = "gpt-poll";
+    state.phase = "task-poll";
 
     while (Date.now() < deadline) {
       assertRun(runId);
       pollCount += 1;
       let result;
       try {
-        ({ result } = await queryStatusOnce(taskId, productId, card));
+        result = await queryStatusOnce(taskId, productId, card);
         assertRun(runId);
       } catch (error) {
         if (error instanceof OperationCanceledError) {
@@ -1247,6 +1258,60 @@
       "",
       1,
       { submitted: true },
+    );
+  }
+
+  async function pollClaudeProTask(taskId, card, runId) {
+    const deadline = Date.now() + CLAUDE_PRO_POLL_LIMIT;
+    let misses = 0;
+    state.phase = "task-poll";
+
+    while (Date.now() < deadline) {
+      assertRun(runId);
+      let result;
+      try {
+        result = await queryStatusOnce(taskId, CLAUDE_PRO_PRODUCT_ID, card);
+      } catch (error) {
+        if (error instanceof OperationCanceledError) {
+          throw error;
+        }
+      }
+      assertRun(runId);
+
+      if (result && apiSucceeded(result) && result.error !== true) {
+        misses = 0;
+        const status = asText(result.data.status).trim().toLowerCase();
+        if (status === "success") {
+          finishTask("success", "Claude Pro 充值成功", "请在 Claude 中查看订阅。", backendMessage(result));
+          return;
+        }
+        if (status === "failed") {
+          const copy = errorCopy(result, "Claude Pro 充值失败");
+          finishTask("error", copy.title, copy.detail, backendMessage(result), 1);
+          return;
+        }
+        if (status === "review") {
+          finishTask(
+            "warning", "待人工核对", "卡密已消耗。请联系发卡方核对，避免重复提交。",
+            backendMessage(result), 1, { submitted: true },
+          );
+          return;
+        }
+        updateTask("Claude Pro 正在处理", "已提交兑换，页面会继续查询任务状态。", 1);
+      } else {
+        misses += 1;
+        if (misses >= 3 || Number(result?.httpStatus) === 404 || Number(result?.code) === 404) {
+          break;
+        }
+        updateTask("正在确认任务状态", "暂未取得状态，页面会继续查询。", 1);
+      }
+
+      await waitForNextPoll(CLAUDE_PRO_POLL_INTERVAL, runId);
+    }
+
+    finishTask(
+      "warning", "任务已提交，结果待确认", "请稍后用原卡密查询进度，避免重复提交。",
+      "", 1, { submitted: true },
     );
   }
 
@@ -2106,14 +2171,23 @@
       const productId = Number(data.productId);
       const pendingTaskId = asTaskId(data.pendingTaskId);
 
+      if (productId === CLAUDE_MANUAL_PRODUCT_ID) {
+        showNotice(
+          "warning", "已识别 Claude 人工代充卡密",
+          "可查询卡密状态，兑换请联系发卡方。", backendMessage(result),
+          { label: "查询卡密", handler: openRecoveryDialog },
+        );
+        return;
+      }
+
       if (pendingTaskId) {
         if (!isSupportedProductId(productId)) {
           showNotice(
             "warning",
-            "无法确认该任务属于 GPT",
+            "无法确认任务所属商品",
             Number.isFinite(productId)
-              ? `任务 ID：${pendingTaskId}，商品 ${productId}。系统1仅处理 GPT 商品 3 和商品 10，请返回充值系统2处理。`
-              : `任务 ID：${pendingTaskId}。服务未返回商品 ID，页面不会猜测接口；请先确认该任务属于 GPT 商品 3 或商品 10。`,
+              ? `任务 ID：${pendingTaskId}，商品 ${productId}。请联系发卡方核对。`
+              : `任务 ID：${pendingTaskId}。请联系发卡方核对商品 ID。`,
             backendMessage(result),
           );
           return;
@@ -2129,7 +2203,7 @@
         showNotice(
           "warning",
           "这张卡已有处理中任务",
-          `任务 ID：${pendingTaskId}。可继续查询原 GPT 任务，不会重新提交充值。`,
+          `任务 ID：${pendingTaskId}。可继续查询原任务进度。`,
           backendMessage(result),
           {
             label: "继续查询原任务",
@@ -2147,31 +2221,35 @@
       if (!isSupportedProductId(productId)) {
         showNotice(
           "error",
-          "该卡密不属于 GPT 商品",
+          "该商品无法在系统 1 兑换",
           Number.isFinite(productId)
-            ? `系统1仅支持 GPT 商品 3 和商品 10；当前卡密属于商品 ${productId}，页面没有提交充值。`
-            : "服务未返回 GPT 商品 3 或商品 10 标识，页面没有提交充值。",
+            ? `当前卡密属于商品 ${productId}，请联系发卡方核对。`
+            : "请联系发卡方核对卡密对应的商品。",
           backendMessage(result),
         );
         return;
       }
 
+      const claudePro = productId === CLAUDE_PRO_PRODUCT_ID;
       state.verified = {
         card,
         productId,
-        productName: asText(data.productName) || "GPT",
+        productName: asText(data.productName) || (claudePro ? "Claude Pro" : "GPT"),
       };
       setVerifyButtonComplete(true);
       elements.workspace.classList.remove("workspace-initial");
       elements.accountStage.hidden = false;
+      elements.accountForm.hidden = claudePro;
+      elements.claudeProForm.hidden = !claudePro;
       elements.taskStage.hidden = true;
-      elements.verifiedProductCopy.textContent =
-        "请获取并粘贴完整的 ChatGPT Session JSON。";
+      elements.verifiedProductCopy.textContent = claudePro
+        ? `${state.verified.productName}（商品 16）。请核对 Claude Organization ID 后提交。`
+        : "请获取并粘贴完整的 ChatGPT Session JSON。";
       updateStepper(2, 1);
       showNotice(
         "success",
         "卡密验证通过",
-        "请确认邮箱无误再提交。",
+        claudePro ? "已匹配 Claude Pro。请填写目标账号的组织 ID。" : "请确认邮箱无误再提交。",
         backendMessage(result),
       );
       scrollToStage(elements.accountStage);
@@ -2192,8 +2270,72 @@
     }
   }
 
+  async function handleClaudeProSubmit(event) {
+    event.preventDefault();
+    if (state.locked || state.verified?.productId !== CLAUDE_PRO_PRODUCT_ID) {
+      return;
+    }
+
+    const organizationId = elements.claudeOrganizationId.value.trim();
+    const userEmail = elements.claudeProEmail.value.trim();
+    if (!ORGANIZATION_ID_PATTERN.test(organizationId)) {
+      setInputError(elements.claudeOrganizationId, elements.claudeOrganizationError, "请输入 UUID 格式的组织 ID。");
+      elements.claudeOrganizationId.focus();
+      return;
+    }
+    if (elements.claudeProEmail.validity.typeMismatch) {
+      setInputError(elements.claudeProEmail, elements.claudeProEmailError, "请输入有效的邮箱地址。");
+      elements.claudeProEmail.focus();
+      return;
+    }
+
+    const card = state.verified.card;
+    const payload = { cardInfo: card, organizationId, productId: CLAUDE_PRO_PRODUCT_ID };
+    if (userEmail) {
+      payload.userEmail = userEmail;
+    }
+    const runId = beginRun("task-submit");
+    setButtonLoading(elements.claudeProSubmit, true, "正在提交");
+    showTaskShell("正在提交 Claude Pro 兑换", "请等待服务确认。", "", CLAUDE_PRO_PRODUCT_ID, 0, false, {
+      card, email: userEmail,
+    });
+
+    try {
+      const result = await requestJson("/api/cards/verify-gpt", { body: payload, timeoutMs: SUBMIT_TIMEOUT });
+      assertRun(runId);
+      if (!apiSucceeded(result) || result.error === true || result.data.success !== true) {
+        const copy = errorCopy(result, "Claude Pro 提交未通过");
+        finishTask("error", copy.title, copy.detail, backendMessage(result), 0);
+        return;
+      }
+
+      const taskId = asTaskId(result.data.taskId ?? result.data.requestId);
+      if (!taskId) {
+        finishTask("warning", "已受理，正在等待任务编号", "请使用原卡密确认处理状态，避免重复提交。", "", 1);
+        return;
+      }
+      showTaskShell("Claude Pro 正在处理", "已取得任务编号，页面会继续查询状态。", taskId, CLAUDE_PRO_PRODUCT_ID, 1, true, {
+        card, email: userEmail,
+      });
+      await pollClaudeProTask(taskId, card, runId);
+    } catch (error) {
+      if (!(error instanceof OperationCanceledError)) {
+        finishTask("warning", "暂未取得兑换结果", "请先查询原卡密确认状态，避免重复提交。", "", 1, {
+          submitted: Boolean(state.taskId),
+        });
+      }
+    } finally {
+      elements.claudeProForm.reset();
+      setButtonLoading(elements.claudeProSubmit, false);
+      endRun(runId);
+    }
+  }
+
   async function handleAccountSubmit(event) {
     event.preventDefault();
+    if (state.verified?.productId === CLAUDE_PRO_PRODUCT_ID) {
+      return;
+    }
     if (state.locked || !state.verified || !state.verified.card) {
       if (!state.locked) {
         showNotice(
@@ -2235,7 +2377,7 @@
 
     clearCredentialFields();
     clearCardSecret();
-    const runId = beginRun("gpt-submit");
+    const runId = beginRun("task-submit");
     setButtonLoading(elements.submitButton, true, "正在提交");
     showTaskShell(
       "正在提交 GPT 充值",
@@ -2338,7 +2480,7 @@
 
   function syncRecoverySubmitState() {
     elements.recoverySubmit.disabled =
-      state.recoveryBusy || normalizeQueryCard(elements.recoveryValue.value).length < 4;
+      state.recoveryBusy || normalizeCard(elements.recoveryValue.value).length < 4;
   }
 
   function openRecoveryDialog() {
@@ -2360,19 +2502,19 @@
       return;
     }
 
-    const card = normalizeQueryCard(elements.recoveryValue.value);
+    const card = normalizeCard(elements.recoveryValue.value);
     if (card.length < 4) {
       setInputError(
         elements.recoveryValue,
         elements.recoveryError,
-        "请输入完整卡密，卡密仅包含英文字母和数字。",
+        "请输入完整卡密。",
       );
       elements.recoveryValue.focus();
       return;
     }
-    if (state.locked && state.phase !== "gpt-poll") {
+    if (state.locked && state.phase !== "task-poll") {
       elements.recoveryError.textContent =
-        state.phase === "gpt-submit"
+        state.phase === "task-submit"
           ? "充值提交请求仍在等待返回，请暂时不要并行查询或关闭页面。"
           : "当前操作仍在处理中，请稍后再查询卡密状态。";
       return;
@@ -2400,12 +2542,13 @@
       if (
         Number.isInteger(productId) &&
         productId > 0 &&
-        !isSupportedProductId(productId)
+        !isSupportedProductId(productId) &&
+        productId !== CLAUDE_MANUAL_PRODUCT_ID
       ) {
         setRecoveryResult(
           "error",
           "该卡密不属于充值系统1",
-          `充值系统1仅查询 GPT 商品 3 和商品 10；当前卡密属于商品 ${productId}。请切换到充值系统2查询。`,
+          `当前卡密属于商品 ${productId}。请使用总入口的卡密查询。`,
         );
         return;
       }
@@ -2417,7 +2560,9 @@
           setRecoveryResult(
             "warning",
             "卡密已使用",
-            "如有异常，刷新订阅或联系客服。",
+            [CLAUDE_MANUAL_PRODUCT_ID, CLAUDE_PRO_PRODUCT_ID].includes(productId)
+              ? "如有异常，请联系发卡方核对。"
+              : "如有异常，刷新订阅或联系客服。",
           );
         }
         return;
@@ -2455,7 +2600,7 @@
     state.recoveryCandidate = null;
     closeRecoveryDialog();
 
-    const runId = beginRun("gpt-poll");
+    const runId = beginRun("task-poll");
     showTaskShell(
       "正在继续核对原卡密",
       "只会核对已经存在的充值进度，不会重新提交充值。",
@@ -2466,6 +2611,10 @@
       { card: candidate.card, email: candidate.email },
     );
     try {
+      if (candidate.productId === CLAUDE_PRO_PRODUCT_ID) {
+        await pollClaudeProTask(candidate.taskId, candidate.card, runId);
+        return;
+      }
       const outcome = await pollGptTask(
         candidate.taskId,
         candidate.card,
@@ -2492,7 +2641,7 @@
   }
 
   function stopPollingByUser() {
-    if (!state.locked || state.phase !== "gpt-poll") {
+    if (!state.locked || state.phase !== "task-poll") {
       return;
     }
     state.userStopped = true;
@@ -2529,6 +2678,14 @@
     }
   });
   elements.accountForm.addEventListener("submit", handleAccountSubmit);
+  elements.claudeProForm.addEventListener("submit", handleClaudeProSubmit);
+  elements.claudeProBack.addEventListener("click", resetToCard);
+  elements.claudeOrganizationId.addEventListener("input", () => {
+    setInputError(elements.claudeOrganizationId, elements.claudeOrganizationError, "");
+  });
+  elements.claudeProEmail.addEventListener("input", () => {
+    setInputError(elements.claudeProEmail, elements.claudeProEmailError, "");
+  });
   elements.credentialInput.addEventListener("input", handleCredentialInput);
   elements.reopenAccountConfirm.addEventListener("click", () => {
     openAccountConfirmation({ showErrors: true });

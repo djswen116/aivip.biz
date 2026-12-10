@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="./assets/system1-match.css?v=20260801-session-reacquire-v1">
     <link rel="stylesheet" href="./assets/auto-card-entry.css?v=20260806-button-orbit-v3">
     <link rel="stylesheet" href="./assets/navigation-sticky.css?v=20260806-local-v1">
-    <script src="./assets/auto-card-entry.js?v=20260806-local-v6" defer></script>
+    <script src="./assets/auto-card-entry.js?v=20261210-preserve-system2-routing" defer></script>
   </head>
   <body>
     <main class="site-shell system1-shell" id="main-content">
@@ -92,7 +92,7 @@
                     type="text"
                     inputmode="text"
                     autocomplete="off"
-                    autocapitalize="characters"
+                    autocapitalize="off"
                     spellcheck="false"
                     placeholder="例如：G5PH•••••• 或 TK17••••••"
                     aria-describedby="auto-card-help auto-card-error"
@@ -104,7 +104,7 @@
                   <span class="button-spinner" aria-hidden="true"></span>
                 </button>
               </div>
-              <p class="field-help" id="auto-card-help">输入时会自动移除空格和符号，不区分大小写。</p>
+              <p class="field-help" id="auto-card-help">请原样粘贴完整卡密，保留大小写与横杠。</p>
               <p class="field-error" id="auto-card-error" aria-live="polite"></p>
             </form>
 
@@ -141,7 +141,7 @@
               </li>
               <li>
                 <span>2</span>
-                <div><strong>填写目标账户信息</strong><p>获取Session后粘贴，核实邮箱并提交</p></div>
+                <div><strong>填写目标账户信息</strong><p>按识别到的商品填写账号信息，核对后提交</p></div>
               </li>
               <li>
                 <span>3</span>
@@ -169,7 +169,7 @@
               type="text"
               inputmode="text"
               autocomplete="off"
-              autocapitalize="characters"
+              autocapitalize="off"
               spellcheck="false"
               placeholder="例如：G5PH•••••• 或 TK17••••••"
               aria-describedby="auto-query-help auto-query-error"
@@ -181,7 +181,7 @@
             <span class="button-spinner" aria-hidden="true"></span>
           </button>
         </div>
-        <p class="field-help" id="auto-query-help">输入时会自动移除空格和符号，不区分大小写。</p>
+        <p class="field-help" id="auto-query-help">请原样粘贴完整卡密，保留大小写与横杠。</p>
         <p class="field-error" id="auto-query-error" aria-live="polite"></p>
       </form>
 

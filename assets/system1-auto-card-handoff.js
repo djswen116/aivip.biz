@@ -1,4 +1,4 @@
-import { startAutoCardHandoff } from "./auto-card-handoff.js?v=20260806-local-v7";
+import { startAutoCardHandoff } from "./auto-card-handoff.js?v=20261210-exact-card";
 
 function clearOpenQuery() {
   const currentUrl = new URL(window.location.href);
