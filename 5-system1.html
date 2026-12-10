@@ -17,7 +17,9 @@
     <link rel="stylesheet" href="./assets/system-switch.css?v=20260801-manual-refresh-v1">
     <link rel="stylesheet" href="./assets/system1-match.css?v=20260801-session-reacquire-v1">
     <link rel="stylesheet" href="./assets/navigation-sticky.css?v=20260806-local-v1">
+    <link rel="stylesheet" href="./assets/system1-guide.css?v=20261210-june23-original">
     <script src="./assets/system1-app.js?v=20261210-exact-card" defer></script>
+    <script src="./assets/system1-guide.js?v=20261210-june23-original" defer></script>
   </head>
   <body>
     <main class="site-shell system1-shell" id="main-content">
@@ -34,7 +36,7 @@
           <a class="topnav-primary" href="./5.html">返回验证</a>
           <button type="button" class="topnav-query" data-open-recovery>卡密查询</button>
           <button type="button" class="topnav-refresh" id="open-subscription-refresh">订阅刷新</button>
-          <a class="topnav-guide" href="#help">使用说明</a>
+          <button type="button" class="topnav-guide" id="open-system1-guide" aria-haspopup="dialog" aria-controls="system1-guide-dialog">使用说明</button>
         </nav>
       </header>
 
@@ -296,6 +298,71 @@
         <p class="footer-alert-warning">禁马上用其他卡密和渠道去充值！以免覆盖充值，售后麻烦！请刷新订阅，或及时找客服协助！</p>
       </footer>
     </main>
+
+    <dialog id="system1-guide-dialog" aria-labelledby="system1-guide-title">
+      <div class="system1-guide-heading">
+        <h2 id="system1-guide-title">使用说明</h2>
+        <form method="dialog">
+          <button type="submit" class="system1-guide-close" aria-label="关闭使用说明" autofocus>×</button>
+        </form>
+      </div>
+      <div class="steps-wrap">
+        <div class="content-block focus-block">
+          <div class="steps-title">使用步骤</div>
+
+          <ol class="steps">
+            <li>选择对应充值系统，先验证卡密（提示不存在多半是选错系统）</li>
+            <li>点击获取 Session 数据或临时充值密钥（完整数据有一页代码，如果只有两行，说明 GPT 没有在当前浏览器登录）。</li>
+            <li>把获取到的 Session 全选复制，粘贴到输入框里面。</li>
+            <li>点击提交使用，稍微等待片刻。</li>
+          </ol>
+
+          <div class="system2-tutorial" data-recharge-tutorial>
+            <div class="tutorial-top">
+              <div>
+                <div class="tutorial-title" data-tutorial-title>充值系统1提交教程</div>
+                <div class="tutorial-subtitle">点击左右箭头，可切换查看每一步教程图片</div>
+              </div>
+              <div class="tutorial-count"><span data-tutorial-current>1</span> / <span data-tutorial-total>5</span></div>
+            </div>
+            <div class="tutorial-stage">
+              <button class="tutorial-btn" type="button" data-tutorial-prev aria-label="上一张">‹</button>
+              <figure class="tutorial-frame">
+                <img class="tutorial-image" src="assets/system1-tutorial-01.png" alt="充值系统1教程第1步" data-tutorial-image>
+                <figcaption class="tutorial-caption" data-tutorial-caption>放入卡密并点击立即验证</figcaption>
+              </figure>
+              <button class="tutorial-btn" type="button" data-tutorial-next aria-label="下一张">›</button>
+            </div>
+            <div class="tutorial-dots" aria-hidden="true">
+                <span class="tutorial-dot is-active" data-tutorial-dot></span>
+                <span class="tutorial-dot" data-tutorial-dot></span>
+                <span class="tutorial-dot" data-tutorial-dot></span>
+                <span class="tutorial-dot" data-tutorial-dot></span>
+                <span class="tutorial-dot" data-tutorial-dot></span>
+              </div>
+          </div>
+
+          <ol class="steps" start="5">
+            <li class="focus-item">查询卡密为充值成功状态后，如果刷新页面，还没有 plus，是浏览器缓存或官网延迟同步。</li>
+            <li class="focus-item">按以下步骤操作，可马上更新账号会员状态：</li>
+          </ol>
+
+          <div class="bill-query-warning"><span>此操作为拉账单操作，</span><span>在查询卡密为充值成功状态前请不要操作</span></div>
+
+          <div class="extra-text focus-text">
+            <p>①.GPT页面点升级 ②.plus套餐那里再点升级 ③.会报错（因为已经付过费）④.返回GPT页面刷新状态就是plus了</p>
+            <p><strong>（本充值渠道会绕过所有的优惠和免费试用资格，正价付费充值，极致稳定，请放心！）</strong></p>
+          </div>
+        </div>
+
+        <div class="hint focus-hint">
+          <div class="hint-title">重要提醒</div>
+          <p class="mono focus-mono">
+            Plus会员还未到期，建议到期后再操作，未到期充值会重计周期，不会叠加！
+          </p>
+        </div>
+      </div>
+    </dialog>
 
     <dialog
       class="account-confirm-dialog"
